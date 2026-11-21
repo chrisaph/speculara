@@ -6,11 +6,13 @@ import { SuggestionStrip } from './components/SuggestionStrip'
 import { MetricCoverage } from './components/MetricCoverage'
 import { AccessGate, LockDemoButton } from './components/AccessGate'
 import { AnalysisReadyNotice,AnalysisReadyToast,type ReadyInfo } from './components/AnalysisReady'
+import sampleAnalysis from './sample-analysis.json'
 
 type Key = 'predict' | 'recommend' | 'charts' | 'correlation' | 'sentiment' | 'demand'
 
 const INK = '#29348f', SKY = '#38bdf8', CREAM = '#f9f5f1', WINE = '#8f2934'
 const OPERATOR_MANAGED = import.meta.env?.VITE_COLLECTOR_MODE === 'operator'
+const LIVE_TEST_EMAIL = 'christianmerano26@gmail.com'
 
 const META: Record<Key, { q: string; title: string; tab: string }> = {
   predict: { q: 'What do you want to Predict?', title: 'Prediction', tab: 'Predict' },
@@ -118,6 +120,7 @@ function Workspace() {
   const [postLimit,setPostLimit]=useState(20)
   const datasetInput=useRef<HTMLInputElement>(null)
   const [err, setErr] = useState('')
+  const [requestNotice,setRequestNotice]=useState('')
   const [source, setSource] = useState<{ seed: string; label: string; revision?:number } | null>(null)
   const [completion,setCompletion]=useState<ReadyInfo|null>(null)
   const [busyAction, setBusyAction] = useState<'' | 'analyze' | 'sample' | 'upload' | 'login' | 'finish' | 'cancel'>('')
@@ -174,6 +177,15 @@ function Workspace() {
       u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
       if (!u.hostname.includes('.')) throw new Error()
     } catch { return setErr('That does not look like a valid link. Try something like instagram.com/yourbrand') }
+    const host=u.hostname.toLowerCase().replace(/^www\./,'')
+    if(!['instagram.com','facebook.com','tiktok.com'].includes(host))return setErr('Use an Instagram, Facebook, or TikTok profile link.')
+    if(OPERATOR_MANAGED) {
+      const subject=encodeURIComponent('Speculara local social profile test request')
+      const body=encodeURIComponent(`Please test this social media profile locally in Speculara.\n\nProfile: ${u.href}\nRequested posts: ${postLimit}\n\nThank you!`)
+      setRequestNotice('Your email app should open with the profile link and post count. Send the message to request a local test.')
+      window.location.assign(`mailto:${LIVE_TEST_EMAIL}?subject=${subject}&body=${body}`)
+      return
+    }
     const seed = u.hostname + u.pathname + `:limit:${postLimit}`
     const controller = new AbortController()
     analysisController.current = controller
@@ -193,7 +205,7 @@ function Workspace() {
   const trySample = async () => {
     setBusyAction('sample')
     setErr('')
-    try { live.set('sample', await api('/api/sample')); connect('sample', 'sample data') }
+    try { live.set('sample', structuredClone(sampleAnalysis)); connect('sample', 'sample data') }
     catch (ex) { setErr(`Could not load sample data: ${(ex as Error).message}`) }
     finally { setBusyAction('') }
   }
@@ -284,23 +296,24 @@ function Workspace() {
                 <label className="mb-3 block px-1 text-xs font-medium text-slate-700">Latest posts to collect<select aria-label="Latest posts to collect" value={postLimit} disabled={busy} onChange={e=>setPostLimit(Number(e.target.value))} className="neu-in ml-3 min-h-10 rounded-lg bg-mist px-3 text-ink">{[5,10,20,30,40,50].map(n=><option key={n} value={n}>{n} latest posts</option>)}</select></label><p className="mb-3 px-1 text-[11px] text-slate-600">Up to the selected count, depending on what the page returns. At least 5 valid posts are needed; larger collections take longer.</p>
                 <label htmlFor="url" className="mb-1 block px-1 text-xs font-medium text-slate-700">Your social media page link</label>
                 <div className="neu-in flex flex-col gap-2 rounded-2xl p-2 sm:flex-row">
-                  <input id="url" value={url} onChange={(e) => { setUrl(e.target.value); setErr('') }} inputMode="url" autoComplete="url" placeholder="instagram.com/yourbrand"
+                  <input id="url" value={url} onChange={(e) => { setUrl(e.target.value); setErr(''); setRequestNotice('') }} inputMode="url" autoComplete="url" placeholder="instagram.com/yourbrand"
                     aria-invalid={!!err} aria-describedby="url-msg demo-guidance" className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
-                  <button disabled={busy} className="neu-btn min-h-11 rounded-xl px-5 text-sm font-medium text-white disabled:opacity-60">{busyAction === 'analyze' ? 'Collecting…' : busy ? 'Please wait…' : 'Analyze'}</button>
+                  <button disabled={busy} className="neu-btn min-h-11 rounded-xl px-5 text-sm font-medium text-white disabled:opacity-60">{busyAction === 'analyze' ? 'Collecting…' : busy ? 'Please wait…' : OPERATOR_MANAGED ? 'Request live test' : 'Analyze'}</button>
                 </div>
-                <p id="demo-guidance" className="mt-3 px-1 text-xs leading-relaxed text-slate-600"><strong className="text-ink">For the demo:</strong> Try sample data or a complete CSV / Excel file to explore all features with known data. Profile links also work for testing live collection; public pages may not supply every metric. Sample results are illustrative.</p>
+                <p id="demo-guidance" className="mt-3 px-1 text-xs leading-relaxed text-slate-600"><strong className="text-ink">For the demo:</strong> Try sample data to explore the dashboard with illustrative results. {OPERATOR_MANAGED ? 'For an actual profile test, request one by email; the operator will run it locally.' : 'Profile links can be tested locally; public pages may not supply every metric.'}</p>
                 <p id="url-msg" className="min-h-5 px-1 pt-1 text-xs text-wine" role="alert">{err}</p>
+                {requestNotice&&<p role="status" className="px-1 pb-2 text-xs text-slate-700">{requestNotice}</p>}
                 {busyAction === 'analyze' && <p role="status" className="px-1 pb-2 text-sm text-ink">{progress} · {elapsed}s elapsed. Reading posts and comments may take several minutes.</p>}
                 {!OPERATOR_MANAGED && (busyAction === 'analyze' || (collectorBusy && !loginOpen)) && <button type="button" onClick={cancelAnalysis} disabled={busyAction === 'cancel'} className="mb-2 min-h-10 px-2 text-sm font-semibold text-wine underline">Cancel collection</button>}
                 <div className="flex items-center gap-3 px-1">
                   <span className="h-px flex-1 bg-slate-300" /><span className="text-xs text-slate-600">or</span><span className="h-px flex-1 bg-slate-300" />
                 </div>
                 <button type="button" disabled={busy} onClick={trySample} className="neu-sm mt-3 min-h-11 w-full rounded-xl text-sm font-semibold text-ink transition hover:text-wine">Try with sample data</button>
-                <button type="button" disabled={busy} onClick={()=>datasetInput.current?.click()} className="neu-sm mt-3 min-h-11 w-full rounded-xl text-sm font-semibold text-ink">{busyAction==='upload'?'Analyzing file…':'Analyze CSV / Excel data'}</button><input ref={datasetInput} type="file" accept=".csv,.xlsx,.xls" aria-label="Upload post dataset" onChange={e=>void importDataset(e.target.files?.[0])} className="sr-only" />
+                {!OPERATOR_MANAGED&&<><button type="button" disabled={busy} onClick={()=>datasetInput.current?.click()} className="neu-sm mt-3 min-h-11 w-full rounded-xl text-sm font-semibold text-ink">{busyAction==='upload'?'Analyzing file…':'Analyze CSV / Excel data'}</button><input ref={datasetInput} type="file" accept=".csv,.xlsx,.xls" aria-label="Upload post dataset" onChange={e=>void importDataset(e.target.files?.[0])} className="sr-only" /></>}
               </form>
               <div className="mt-4 border-t border-slate-300 px-2 pt-3 text-xs text-slate-700">
                 <p>SocialMonitor collects Instagram, Facebook and TikTok posts. Collection may take a few minutes.</p>
-                {OPERATOR_MANAGED ? <p className="mt-2">Live collection uses the demo operator's connected accounts. Ask the operator if access needs to be renewed. One collection runs at a time.</p> : <>
+                {OPERATOR_MANAGED ? <p className="mt-2">Actual social profile tests are not run automatically from this public demo. Submit a profile link above to email the operator for a local test.</p> : <>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <select aria-label="Network to sign in to" value={loginNetwork} onChange={(e) => setLoginNetwork(e.target.value)} className="neu-in min-h-10 rounded-lg px-2">
                     <option value="instagram">Instagram</option><option value="facebook">Facebook</option>

@@ -7,8 +7,9 @@ export function backendOrigin(value) {
   return url.origin
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
-  process.env.VITE_API_URL=backendOrigin(process.env.VITE_API_URL)
+  const configuredBackend=process.env.VITE_API_URL?.trim()
+  process.env.VITE_API_URL=configuredBackend?backendOrigin(configuredBackend):''
   process.env.VITE_COLLECTOR_MODE='operator'
-  process.env.VITE_REQUIRE_ACCESS_CODE='true'
+  process.env.VITE_REQUIRE_ACCESS_CODE='false'
   await build()
 }
